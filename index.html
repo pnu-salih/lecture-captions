@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Captions">
+<meta name="theme-color" id="themeColor" content="#0f161c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Lecture Captions</title>
+<style>
+:root{--bg:#0f161c;--panel:#162029;--fg:#e8eef3;--muted:#8fa0ae;--line:#26343f;--accent:#3fb3cf;--red:#ff6b5b;--ok:#5fd394;--warn:#f2b84b;--live:#13283a;color-scheme:dark;--cap:22px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 -apple-system,system-ui,"Apple SD Gothic Neo",sans-serif}
+body{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+button{font:600 15px/1.2 -apple-system,system-ui,sans-serif;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer}
+button:disabled{opacity:.45}
+button.primary{background:var(--accent);border-color:var(--accent);color:#06222b}
+button.stop{background:var(--red);border-color:var(--red);color:#fff}
+button.icon{padding:7px 10px;font-size:15px}
+header{display:flex;align-items:center;gap:6px;padding:8px 10px;padding-top:max(8px,env(safe-area-inset-top));border-bottom:1px solid var(--line);background:var(--panel)}
+.st{display:flex;align-items:center;gap:6px;flex:1;min-width:0;font-size:13px;color:var(--muted)}
+.st span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
+.dot.rec{background:var(--red);animation:pulse 1.4s infinite} .dot.warn{background:var(--warn)}
+@keyframes pulse{50%{opacity:.35}}
+.meter{width:36px;height:6px;border-radius:3px;background:var(--bg);overflow:hidden;flex:none}
+.meter i{display:block;height:100%;width:0;background:var(--ok)}
+.meter.gated i{background:var(--muted)}
+main{flex:1;overflow-y:auto;padding:10px 14px;-webkit-overflow-scrolling:touch}
+.item{padding:8px 0;border-bottom:1px solid var(--line)}
+.time{font-size:11px;color:var(--muted)}
+.en{font-size:var(--cap);line-height:1.35}
+.ko{font-size:calc(var(--cap)*.62);color:var(--muted);margin-top:2px}
+body.noko .ko{display:none}
+.mark{font-size:12px;color:var(--muted);text-align:center;padding:6px 0}
+.empty{color:var(--muted);text-align:center;margin-top:18vh;padding:0 16px}
+.empty b{color:var(--fg)}
+#live{background:var(--live);border-top:1px solid var(--line);padding:8px 14px;min-height:2.6em}
+#liveEn{font-size:var(--cap);font-style:italic;line-height:1.35}
+#liveKo{font-size:calc(var(--cap)*.62);color:var(--muted)}
+footer{display:flex;gap:8px;padding:8px 10px;padding-bottom:max(8px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--panel)}
+footer button{flex:1;padding:13px 8px;font-size:16px}
+#jump{position:fixed;right:14px;bottom:calc(140px + env(safe-area-inset-bottom));border-radius:20px;background:var(--accent);color:#06222b;border:0;box-shadow:0 2px 8px rgba(0,0,0,.4);display:none}
+#msg{display:none;padding:9px 12px;font-size:14px;background:#3a2414;color:#ffd9b8;border-bottom:1px solid var(--line)}
+#msg.info{background:#13283a;color:#cfe6ff}
+#msg.show{display:block}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;z-index:30}
+.sheet[hidden]{display:none}
+.card{background:var(--panel);width:100%;max-height:88dvh;overflow:auto;border-radius:16px 16px 0 0;padding:16px;padding-bottom:max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+.card h2{font-size:18px;margin:0;display:flex;justify-content:space-between;align-items:center}
+.hint{color:var(--muted);font-size:13px}
+label.ck{display:flex;gap:10px;align-items:center}
+label.ck input{width:20px;height:20px}
+input[type=text],input[type=password]{width:100%;font:16px -apple-system,system-ui,sans-serif;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.lec{border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.lec .t{font-weight:700} .lec .s{color:var(--muted);font-size:13px}
+.bar{height:8px;border-radius:4px;background:var(--bg);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--accent)}
+#dark{position:fixed;inset:0;background:#000;z-index:100}
+#dark[hidden]{display:none}
+html.dark-on,html.dark-on body{background:#000}
+</style>
+</head>
+<body>
+<header>
+  <div class="st"><i class="dot" id="dot"></i><span id="status">Ready</span><span id="recTime"></span><span class="meter" id="meter"><i id="lvl"></i></span></div>
+  <button class="icon" id="smaller" aria-label="Smaller text">A−</button>
+  <button class="icon" id="bigger" aria-label="Bigger text">A+</button>
+  <button class="icon" id="lecBtn" aria-label="Saved lectures">📂</button>
+  <button class="icon" id="setBtn" aria-label="Settings">⚙︎</button>
+</header>
+<div id="msg" role="alert"></div>
+<main id="feed"></main>
+<section id="live"><div id="liveEn"></div><div id="liveKo"></div></section>
+<footer>
+  <button id="startBtn" class="primary">Start</button>
+  <button id="saveBtn" hidden>Save</button>
+  <button id="darkBtn" hidden>Black</button>
+  <button id="endBtn" class="stop" hidden>End</button>
+</footer>
+<button id="jump">↓ Latest</button>
+
+<div class="sheet" id="setSheet" hidden><div class="card">
+  <h2>Settings <button class="icon" data-close>✕</button></h2>
+  <div><b>Gemini key</b>
+    <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your key">
+    <div class="row" style="margin-top:6px"><button id="testKey">Test key</button><span class="hint" id="testOut"></span></div>
+    <div class="hint">Stored only on this iPhone. Free key from aistudio.google.com/apikey.</div></div>
+  <label class="ck"><input type="checkbox" id="koOn"> Show the Korean under each line</label>
+  <label class="ck"><input type="checkbox" id="agcOn"> Automatic volume (for a far-away speaker)</label>
+  <label class="ck"><input type="checkbox" id="gateOn"> Send nothing to Gemini while the room is silent</label>
+  <details><summary class="hint">Advanced</summary>
+    <div style="margin-top:8px"><b>Model</b><input id="model" type="text" autocapitalize="off" spellcheck="false"><div class="hint">Leave as is unless Google retires it.</div></div>
+  </details>
+  <div class="hint" id="storeInfo"></div>
+</div></div>
+
+<div class="sheet" id="lecSheet" hidden><div class="card">
+  <h2>Lectures <button class="icon" data-close>✕</button></h2>
+  <div class="hint">Everything is kept inside this app until you delete it. <b>Save to Files</b> copies the text and audio into a folder you choose.</div>
+  <div id="lecList"></div>
+</div></div>
+
+<div class="sheet" id="expSheet" hidden><div class="card">
+  <h2><span id="expTitle">Save lecture</span> <button class="icon" data-close>✕</button></h2>
+  <div class="hint" id="expState">Preparing…</div>
+  <div class="bar"><i id="expBar"></i></div>
+  <button id="shareBtn" class="primary" hidden>Save to Files</button>
+  <div id="dlLinks" class="row"></div>
+  <div class="hint">In the sheet that opens, tap <b>Save to Files</b>, pick a folder (for example On My iPhone › Lectures), then Save. Next time Files usually opens that folder by itself.</div>
+</div></div>
+
+<div id="dark" hidden aria-label="Black screen. Tap to come back."></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const RATE = 16000, BPS = RATE * 2, LIVE_MODEL = 'gemini-3.5-live-translate-preview';
+  const store = { get(k, d){ try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+                  set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+  const cfg = Object.assign({ key: '', ko: true, cap: 22, agc: true, gate: true, model: '' }, store.get('ic_cfg', {}));
+  const saveCfg = () => store.set('ic_cfg', cfg);
+  const p2 = n => String(n).padStart(2, '0');
+  const fmtTime = ts => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const fmtDur = ms => { const t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60; return (h ? h + ':' + p2(m) : m) + ':' + p2(s); };
+  const fmtMB = b => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
+  const baseName = ts => { const d = new Date(ts); return `lecture-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`; };
+  let msgTimer = null;
+  function showMsg(t, info, keep){
+    const m = $('msg'); clearTimeout(msgTimer);
+    m.textContent = t || ''; m.className = t ? 'show' + (info ? ' info' : '') : '';
+    if (t && !keep) msgTimer = setTimeout(() => { m.className = ''; }, info ? 6000 : 15000);
+  }
+  $('msg').onclick = () => { $('msg').className = ''; };
+  const setStatus = (t, dot) => { $('status').textContent = t; $('dot').className = 'dot ' + (dot || ''); };
+
+  // =====================================================================
+  // Storage inside the app: lectures (text) and their audio in 2-second pieces
+  // =====================================================================
+  let dbp = null;
+  const db = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('lecture-captions-iphone', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('lectures', { keyPath: 'id' }); r.result.createObjectStore('audio', { keyPath: ['lec', 'n'] }); };
+    r.onsuccess = () => res(r.result); r.onerror = () => { dbp = null; rej(r.error); };
+  }));
+  async function run(names, mode, fn){
+    const d = await db();
+    return new Promise((res, rej) => {
+      const t = d.transaction(names, mode); let out;
+      const r = fn(t); if (r && 'onsuccess' in r) r.onsuccess = () => { out = r.result; };
+      t.oncomplete = () => res(out); t.onerror = t.onabort = () => rej(t.error || new Error('storage failed'));
+    });
+  }
+  const lecRecord = L => ({ id: L.id, name: L.name, entries: L.entries, bytes: L.bytes, n: L.n, ended: !!L.ended, updated: Date.now() });
+  const putLec = L => run(['lectures'], 'readwrite', t => t.objectStore('lectures').put(lecRecord(L)));
+  const allLecs = () => run(['lectures'], 'readonly', t => t.objectStore('lectures').getAll()).then(a => (a || []).sort((x, y) => y.id - x.id));
+  const lecAudio = id => run(['audio'], 'readonly', t => t.objectStore('audio').getAll(IDBKeyRange.bound([id, 0], [id, Infinity]))).then(a => (a || []).sort((x, y) => x.n - y.n).map(c => c.data));
+  const delLec = id => run(['lectures', 'audio'], 'readwrite', t => { t.objectStore('lectures').delete(id); t.objectStore('audio').delete(IDBKeyRange.bound([id, 0], [id, Infinity])); });
+
+  // =====================================================================
+  // The current lecture
+  // =====================================================================
+  let L = null;                         // { id, name, entries, bytes, n, ended }
+  let running = false, ending = false;
+  let pend = [], pendBytes = 0, flushTimer = null, metaTimer = null, flushing = Promise.resolve();
+  const audioMs = () => L ? Math.round((L.bytes + pendBytes) / BPS * 1000) : 0;
+  function recPcm(pcm){ if (!running || !L) return; const u = new Uint8Array(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength)); pend.push(u); pendBytes += u.byteLength; }
+  function flush(){
+    if (!L || !pend.length) return flushing;
+    const blob = new Blob(pend), n = L.n, size = pendBytes;
+    pend = []; pendBytes = 0;
+    L.n = n + 1; L.bytes += size;
+    const rec = lecRecord(L), id = L.id;
+    flushing = flushing.then(() => run(['audio', 'lectures'], 'readwrite', t => { t.objectStore('audio').put({ lec: id, n, data: blob }); t.objectStore('lectures').put(rec); }))
+      .catch(err => showMsg('Could not store audio on the iPhone (' + (err && err.message || err) + '). Is the iPhone storage full?'));
+    return flushing;
+  }
+  function saveMetaSoon(){ clearTimeout(metaTimer); metaTimer = setTimeout(() => { if (L) putLec(L).catch(() => {}); }, 800); }
+
+  // ----- the caption list -----
+  const feed = $('feed'); let follow = true;
+  const nearBottom = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+  feed.addEventListener('scroll', () => { follow = nearBottom(); $('jump').style.display = follow ? 'none' : 'block'; });
+  $('jump').onclick = () => { follow = true; feed.scrollTop = feed.scrollHeight; $('jump').style.display = 'none'; };
+  const down = force => { if (force || follow) feed.scrollTop = feed.scrollHeight; };
+  function itemEl(e){
+    const d = document.createElement('div');
+    if (e.type === 'mark') { d.className = 'mark'; d.textContent = fmtTime(e.ts) + ' · ' + e.text; return d; }
+    d.className = 'item';
+    const t = document.createElement('div'); t.className = 'time'; t.textContent = fmtTime(e.ts) + (e.rt != null ? ' · ' + fmtDur(e.rt) : '');
+    const en = document.createElement('div'); en.className = 'en'; en.textContent = e.en || '…';
+    const ko = document.createElement('div'); ko.className = 'ko'; ko.textContent = e.ko || '';
+    d.append(t, en, ko); return d;
+  }
+  function renderEmpty(){
+    feed.innerHTML = '<div class="empty"><b>Ready for class</b><br><br>Tap <b>Start</b>. Korean speech is translated to English and recorded.<br><br>Scroll up any time to read earlier lines. <b>Save</b> puts the text and audio in a folder in Files.<br><br>Keep this app open with the screen on. <b>Black</b> turns the screen black to save battery; tap to come back.</div>';
+  }
+  function renderAll(){
+    if (!L || !L.entries.length) return renderEmpty();
+    feed.innerHTML = ''; L.entries.forEach(e => feed.appendChild(itemEl(e))); down(true);
+  }
+  function addEntry(e){
+    if (!L) return;
+    if (!L.entries.length) feed.innerHTML = '';
+    e.ts = Date.now(); e.rt = audioMs();
+    L.entries.push(e); feed.appendChild(itemEl(e)); down(); saveMetaSoon();
+  }
+  const pushMark = text => addEntry({ type: 'mark', text });
+
+  // =====================================================================
+  // Microphone (with automatic volume) -> 16 kHz PCM
+  // =====================================================================
+  function makeAgc(){
+    const TARGET = 0.08, MAX_GAIN = 10, REST = 0.12;
+    let floor = 0.002, speech = 0.02, gain = 1, open = REST, applied = REST;
+    return function(f){
+      let sum = 0; for (let i = 0; i < f.length; i++) sum += f[i] * f[i];
+      const rms = Math.sqrt(sum / f.length) + 1e-7;
+      floor = rms < floor ? floor * 0.6 + rms * 0.4 : Math.min(floor * 1.004, 0.05);
+      const isSpeech = rms > floor * 3;
+      if (isSpeech) speech = speech * 0.85 + rms * 0.15;
+      const want = Math.min(MAX_GAIN, Math.max(1, TARGET / speech));
+      gain += (want - gain) * (want < gain ? 0.3 : 0.04);
+      open = isSpeech ? 1 : Math.max(REST, open * 0.9);
+      const target = gain * open, out = new Float32Array(f.length), step = (target - applied) / f.length;
+      for (let i = 0; i < f.length; i++) {
+        applied += step;
+        let v = f[i] * applied; const a = Math.abs(v);
+        if (a > 0.8) v = Math.sign(v) * (0.8 + 0.2 * Math.tanh((a - 0.8) / 0.2));
+        out[i] = v;
+      }
+      applied = target;
+      return out;
+    };
+  }
+  let ctx = null, stream = null, node = null, agc = null, carry = new Float32Array(0), rpos = 0;
+  function resample(input, ratio){
+    const buf = new Float32Array(carry.length + input.length);
+    buf.set(carry); buf.set(input, carry.length);
+    const out = new Int16Array(Math.floor((buf.length - rpos) / ratio) + 1); let n = 0;
+    while (rpos + ratio <= buf.length) {
+      const a = Math.floor(rpos), b = Math.max(a + 1, Math.floor(rpos + ratio));
+      let s = 0; for (let i = a; i < b; i++) s += buf[i];
+      const v = Math.max(-1, Math.min(1, s / (b - a)));
+      out[n++] = v < 0 ? v * 32768 : v * 32767;
+      rpos += ratio;
+    }
+    const keep = Math.floor(rpos); carry = buf.slice(keep); rpos -= keep;
+    return out.subarray(0, n);
+  }
+  const SPEECH_DB = -45, GATE_DB = -55, GATE_HOLD = 2500;
+  let lvlDb = -100, gateLoudAt = 0, loudAt = 0, lastPcmAt = 0, warnedQuiet = 0;
+  const gateOpen = () => !cfg.gate || Date.now() - gateLoudAt < GATE_HOLD;
+  function onPcm(pcm){
+    const now = Date.now();
+    if (running && lastPcmAt && now - lastPcmAt > 3000) pushMark('No audio for ' + fmtDur(now - lastPcmAt) + ' (screen locked or app in the background)');
+    lastPcmAt = now;
+    let sum = 0; for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i];
+    lvlDb = 20 * Math.log10(Math.sqrt(sum / (pcm.length || 1)) / 32768 || 1e-6);
+    if (lvlDb > GATE_DB) gateLoudAt = now;
+    if (lvlDb > SPEECH_DB) loudAt = now;
+    sendAudio(pcm); recPcm(pcm);
+  }
+  function onAudio(ev){
+    let f = ev.inputBuffer.getChannelData(0);
+    if (cfg.agc && agc) f = agc(f);
+    const pcm = resample(f, ctx.sampleRate / RATE);
+    if (pcm.length) onPcm(pcm);
+  }
+  async function openMic(){
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+    if (!ctx || ctx.state === 'closed') ctx = new (window.AudioContext || window.webkitAudioContext)();
+    await ctx.resume().catch(() => {});
+    const src = ctx.createMediaStreamSource(stream);
+    node = ctx.createScriptProcessor(4096, 1, 1); node.onaudioprocess = onAudio;
+    const mute = ctx.createGain(); mute.gain.value = 0;
+    src.connect(node); node.connect(mute); mute.connect(ctx.destination);
+    carry = new Float32Array(0); rpos = 0; agc = makeAgc();
+  }
+  function closeMic(){
+    try { stream && stream.getTracks().forEach(t => t.stop()); } catch {}
+    try { node && node.disconnect(); } catch {}
+    try { ctx && ctx.close(); } catch {}
+    stream = node = ctx = null;
+  }
+  const micLive = () => !!(stream && stream.getAudioTracks().some(t => t.readyState === 'live'));
+  async function reviveMic(){                  // iPhone stops the microphone in the background; bring it back
+    if (!running || ending) return;
+    if (ctx && ctx.state !== 'running') await ctx.resume().catch(() => {});
+    if (micLive() && ctx && ctx.state === 'running') return;
+    try { closeMic(); await openMic(); showMsg('Microphone resumed.', true); }
+    catch { showMsg('The microphone stopped. Tap anywhere to resume it.', false, true); }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { grabWake(); reviveMic(); } });
+  document.addEventListener('click', () => { if (running && (!micLive() || (ctx && ctx.state !== 'running'))) reviveMic(); }, true);
+
+  // =====================================================================
+  // Gemini Live Translate
+  // =====================================================================
+  const LIVE_URLS = ['v1beta', 'v1alpha'].map(v => `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.${v}.GenerativeService.BidiGenerateContent`);
+  let liveUrlIdx = 0, liveLayout = 0, liveKoHint = true, useResume = true, resumeHandle = null;
+  let ws = null, liveReady = false, liveConnecting = false, liveFails = 0, liveQueue = [];
+  let curEn = '', curKo = '', commitTimer = null, loopResets = 0;
+  function liveSetup(){
+    const model = (cfg.model || LIVE_MODEL).replace(/^models\//, '');
+    const gc = { responseModalities: ['AUDIO'], translationConfig: { targetLanguageCode: 'en', echoTargetLanguage: false } };
+    const setup = { model: 'models/' + model, generationConfig: gc };
+    const inT = liveKoHint ? { languageCodes: ['ko-KR'] } : {};
+    if (liveLayout === 0) { gc.inputAudioTranscription = inT; gc.outputAudioTranscription = {}; }
+    else { setup.inputAudioTranscription = inT; setup.outputAudioTranscription = {}; }
+    if (useResume) setup.sessionResumption = resumeHandle ? { handle: resumeHandle } : {};
+    return JSON.stringify({ setup });
+  }
+  function openLive(){
+    return new Promise((resolve, reject) => {
+      const sock = new WebSocket(LIVE_URLS[liveUrlIdx] + '?key=' + encodeURIComponent(cfg.key || ''));
+      let ready = false, timedOut = false;
+      const timer = setTimeout(() => { if (!ready) { timedOut = true; try { sock.close(); } catch {} } }, 15000);
+      sock.onopen = () => sock.send(liveSetup());
+      sock.onmessage = async ev => {
+        let m; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); } catch { return; }
+        if (m.setupComplete && !ready) { ready = true; clearTimeout(timer); resolve(sock); }
+        if (sock.onLive) sock.onLive(m);
+      };
+      sock.onerror = () => {};
+      sock.onclose = ev => {
+        clearTimeout(timer);
+        if (!ready) {
+          const reason = timedOut ? 'No answer from Google after 15 seconds.' : (ev.reason || 'connection closed (code ' + ev.code + ')');
+          if (resumeHandle && !timedOut) { resumeHandle = null; openLive().then(resolve, reject); return; }
+          if (useResume && /resum/i.test(reason)) { useResume = false; openLive().then(resolve, reject); return; }
+          if (liveKoHint && /language/i.test(reason)) { liveKoHint = false; openLive().then(resolve, reject); return; }
+          if (liveLayout === 0 && /transcription|unknown|invalid json|cannot find field/i.test(reason)) { liveLayout = 1; openLive().then(resolve, reject); return; }
+          if (liveUrlIdx === 0) { liveUrlIdx = 1; openLive().then(resolve, reject); return; }
+          liveUrlIdx = 0; reject(new Error(reason));
+        } else if (sock.onEnd) sock.onEnd(ev);
+      };
+    });
+  }
+  const koOnly = t => { t = (t || '').trim(); return /[぀-ヿ]/.test(t) && !/[가-힣]/.test(t) ? '' : t; };
+  function paintLive(){ $('liveEn').textContent = curEn.trim(); $('liveKo').textContent = koOnly(curKo); }
+  function commitLive(){
+    clearTimeout(commitTimer);
+    const en = curEn.trim(), ko = koOnly(curKo);
+    curEn = ''; curKo = ''; paintLive();
+    if (en || ko) addEntry({ ko, en: en || '…' });
+  }
+  const PHRASE_LOOP = /(\S.{0,24}?)(?:[\s,.!?…]+\1){4,}/i;
+  function looksLooped(t){
+    t = (t || '').trim(); if (t.length < 12) return false;
+    if (PHRASE_LOOP.test(t)) return true;
+    const w = t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+    return w.length >= 10 && new Set(w).size <= Math.max(2, w.length / 5);
+  }
+  function onLiveMessage(m){
+    const ru = m.sessionResumptionUpdate;
+    if (ru && ru.resumable && ru.newHandle) resumeHandle = ru.newHandle;
+    const sc = m.serverContent; if (!sc) return;
+    if (sc.inputTranscription?.text) curKo += sc.inputTranscription.text;
+    if (sc.outputTranscription?.text) curEn += sc.outputTranscription.text;
+    if (looksLooped(curEn) || looksLooped(curKo)) {
+      loopResets++; clearTimeout(commitTimer); curEn = ''; curKo = ''; paintLive();
+      pushMark('Translation reset: repeated words were dropped');
+      resetLive(true); return;
+    }
+    paintLive();
+    clearTimeout(commitTimer);
+    if (sc.turnComplete || curEn.length > 600 || (curEn.length > 200 && /[.?!]["']?\s*$/.test(curEn))) commitLive();
+    else if (curEn || curKo) commitTimer = setTimeout(commitLive, 2500);
+  }
+  function resetLive(fresh){
+    if (fresh) resumeHandle = null;
+    liveQueue = [];
+    if (ws) { const s = ws; ws = null; liveReady = false; s.onEnd = null; try { s.close(); } catch {} }
+    if (running && !ending && !liveConnecting) connectLive();
+  }
+  async function connectLive(){
+    if (!running || ending || liveConnecting || (ws && liveReady)) return;
+    liveConnecting = true;
+    try {
+      const sock = await openLive();
+      liveConnecting = false;
+      if (!running || ending) { sock.onEnd = null; sock.close(); return; }
+      ws = sock; liveReady = true;
+      if (liveFails >= 3) showMsg('Translation reconnected.', true);
+      liveFails = 0;
+      sock.onLive = onLiveMessage;
+      sock.onEnd = () => { liveReady = false; ws = null; commitLive(); if (running && !ending) setTimeout(connectLive, 200); };
+      const q = liveQueue; liveQueue = []; q.forEach(x => sock.send(x));
+    } catch (err) {
+      liveConnecting = false; liveFails++;
+      if (!running || ending) return;
+      if (liveFails === 3) showMsg('Translation cannot connect (' + err.message + '). Audio is still recorded. Retrying…', false, true);
+      setTimeout(connectLive, Math.min(10000, 1500 * liveFails));
+    }
+  }
+  function sendAudio(pcm){
+    if (!running || ending || !gateOpen()) return;
+    const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength); let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    const msg = JSON.stringify({ realtimeInput: { audio: { data: btoa(bin), mimeType: 'audio/pcm;rate=16000' } } });
+    if (liveReady && ws && ws.readyState === 1) ws.send(msg);
+    else { liveQueue.push(msg); if (liveQueue.length > 60) liveQueue.shift(); }
+  }
+
+  // =====================================================================
+  // Start / End
+  // =====================================================================
+  let wake = null, clock = null, dark = false, badSince = 0;
+  async function grabWake(){ try { if (running && 'wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {} }
+  function setDark(v){
+    dark = v; badSince = 0; $('dark').hidden = !v;
+    document.documentElement.classList.toggle('dark-on', v);
+    $('themeColor').setAttribute('content', v ? '#000000' : '#0f161c');
+  }
+  $('darkBtn').onclick = () => setDark(true);
+  $('dark').onclick = ev => { ev.stopPropagation(); setDark(false); reviveMic(); };
+  function updateUI(){
+    $('startBtn').hidden = running; $('endBtn').hidden = !running; $('darkBtn').hidden = !running;
+    $('saveBtn').hidden = !(running || (L && (L.entries.length || L.bytes)));
+    $('startBtn').disabled = ending; $('endBtn').disabled = ending;
+    $('startBtn').textContent = L && !L.ended && (L.entries.length || L.bytes) ? 'Continue' : 'Start';
+    if (!running) { setStatus(L && !L.ended && (L.entries.length || L.bytes) ? 'Lecture not ended' : 'Ready'); $('recTime').textContent = ''; $('lvl').style.width = '0'; }
+  }
+  function tick(){
+    if (!running) return;
+    const now = Date.now(), live = micLive() && ctx && ctx.state === 'running' && now - lastPcmAt < 3000;
+    $('recTime').textContent = fmtDur(audioMs());
+    $('lvl').style.width = Math.max(0, Math.min(100, (lvlDb + 60) * 100 / 60)) + '%';
+    $('meter').classList.toggle('gated', !gateOpen());
+    let bad = false;
+    if (ending) setStatus('Finishing…', 'rec');
+    else if (!live) { setStatus('Microphone paused · tap to resume', 'warn'); bad = true; }
+    else if (!liveReady) setStatus(liveFails >= 3 ? 'Translation offline · recording' : 'Connecting…', 'warn');
+    else setStatus('Translating', 'rec');
+    if (live && now - loudAt > 60000 && now - warnedQuiet > 600000) { warnedQuiet = now; showMsg('Almost no sound for a minute. If someone is speaking, move the phone closer to them.', true); }
+    if (bad && dark) { if (!badSince) badSince = now; else if (now - badSince > 4000) setDark(false); } else badSince = 0;
+  }
+  async function start(){
+    if (running || ending) return;
+    if (!cfg.key) { openSheet('setSheet'); showMsg('Paste your Gemini key first.'); return; }
+    // the audio system must be created inside the tap, before anything that waits
+    try { ctx = new (window.AudioContext || window.webkitAudioContext)(); ctx.resume().catch(() => {}); } catch {}
+    const continuing = !!(L && !L.ended && (L.entries.length || L.bytes));
+    try { await openMic(); }
+    catch (err) {
+      closeMic();
+      showMsg(err.name === 'NotAllowedError' ? 'Microphone not allowed. Allow it in Settings › Safari (or this app) › Microphone, then tap Start again.' : 'Could not open the microphone: ' + err.message, false, true);
+      return;
+    }
+    if (!continuing) { const id = Date.now(); L = { id, name: baseName(id), entries: [], bytes: 0, n: 0, ended: false }; renderAll(); }
+    running = true; ending = false; liveFails = 0; liveQueue = []; curEn = curKo = ''; resumeHandle = null; loopResets = 0;
+    lastPcmAt = 0; loudAt = gateLoudAt = Date.now(); warnedQuiet = 0;
+    pushMark(continuing ? 'Lecture continued' : 'Lecture started');
+    await putLec(L).catch(() => {});
+    try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch {}
+    flushTimer = setInterval(flush, 2000); clock = setInterval(tick, 250);
+    connectLive(); grabWake(); updateUI(); showMsg('');
+    loadLame();
+  }
+  async function end(){
+    if (!running || ending) return;
+    ending = true; updateUI(); setStatus('Finishing…', 'rec');
+    await sleep(2000);                                     // let the last sentence come back
+    if (ws) { ws.onEnd = null; try { ws.close(); } catch {} ws = null; } liveReady = false;
+    commitLive(); closeMic();
+    pushMark('Lecture ended');
+    running = false; clearInterval(flushTimer); clearInterval(clock);
+    L.ended = true; await flush(); await putLec(L).catch(() => {});
+    try { wake && wake.release(); } catch {}
+    ending = false; setDark(false); updateUI();
+    exportLec(L.id);
+  }
+  $('startBtn').onclick = () => start();
+  $('endBtn').onclick = () => end();
+  $('saveBtn').onclick = async () => { if (L) { if (running) await flush(); exportLec(L.id); } };
+  window.addEventListener('pagehide', () => { if (running) { flush(); putLec(L); } });
+
+  // =====================================================================
+  // Save to Files: text with timestamps + MP3 (WAV if the MP3 encoder cannot load)
+  // =====================================================================
+  let lameP = null;
+  function loadLame(){
+    if (window.lamejs) return Promise.resolve(true);
+    return lameP || (lameP = new Promise(res => {
+      const sc = document.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js';
+      sc.onload = () => res(!!window.lamejs); sc.onerror = () => { lameP = null; res(false); };
+      document.head.appendChild(sc); setTimeout(() => res(!!window.lamejs), 15000);
+    }));
+  }
+  async function toMp3(parts, onProgress){
+    const enc = new lamejs.Mp3Encoder(1, RATE, 32), out = [];
+    const total = parts.reduce((n, b) => n + b.size, 0) || 1; let done = 0, odd = null;
+    for (const b of parts) {
+      let bytes = new Uint8Array(await b.arrayBuffer());
+      if (odd) { const m = new Uint8Array(bytes.length + 1); m[0] = odd[0]; m.set(bytes, 1); bytes = m; odd = null; }
+      if (bytes.length % 2) { odd = bytes.slice(-1); bytes = bytes.subarray(0, bytes.length - 1); }
+      const s = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2);
+      for (let i = 0; i < s.length; i += 1152 * 50) { const m = enc.encodeBuffer(s.subarray(i, i + 1152 * 50)); if (m.length) out.push(new Uint8Array(m)); }
+      done += b.size; onProgress(done / total); await sleep(0);
+    }
+    const e = enc.flush(); if (e.length) out.push(new Uint8Array(e));
+    return new Blob(out, { type: 'audio/mpeg' });
+  }
+  function toWav(parts){
+    const bytes = parts.reduce((n, b) => n + b.size, 0), h = new DataView(new ArrayBuffer(44));
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) h.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); h.setUint32(4, 36 + bytes, true); w(8, 'WAVE'); w(12, 'fmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+    h.setUint32(24, RATE, true); h.setUint32(28, BPS, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, bytes, true);
+    return new Blob([h.buffer, ...parts], { type: 'audio/wav' });
+  }
+  function transcript(rec, audioName){
+    const head = ['Lecture ' + new Date(rec.id).toLocaleString(), audioName ? 'Audio: ' + audioName : 'No audio recorded', 'Each line: [clock time · position in the audio file]', '', ''].join('\n');
+    return head + rec.entries.map(e => {
+      const tag = fmtTime(e.ts) + (e.rt != null ? ' · ' + fmtDur(e.rt) : '');
+      return e.type === 'mark' ? `--- ${tag} · ${e.text} ---` : `[${tag}] ${e.en || ''}\n          ${e.ko || ''}`;
+    }).join('\n\n') + '\n';
+  }
+  let expFiles = null, expUrls = [];
+  async function exportLec(id){
+    openSheet('expSheet');
+    $('shareBtn').hidden = true; $('dlLinks').innerHTML = ''; expUrls.forEach(u => URL.revokeObjectURL(u)); expUrls = []; expFiles = null;
+    const bar = p => { $('expBar').style.width = Math.round(p * 100) + '%'; };
+    bar(0); $('expState').textContent = 'Preparing…';
+    try {
+      const rec = (L && L.id === id) ? lecRecord(L) : (await allLecs()).find(r => r.id === id);
+      if (!rec) throw new Error('lecture not found');
+      $('expTitle').textContent = 'Save ' + rec.name;
+      const parts = await lecAudio(id);
+      const files = [];
+      if (parts.length) {
+        let audio, ext;
+        if (await loadLame()) {
+          $('expState').textContent = 'Making the MP3…';
+          audio = await toMp3(parts, p => { bar(p * .95); $('expState').textContent = 'Making the MP3… ' + Math.round(p * 100) + '%'; }); ext = 'mp3';
+        } else { audio = toWav(parts); ext = 'wav'; }
+        files.push(new File([transcript(rec, rec.name + '.' + ext)], rec.name + '.txt', { type: 'text/plain' }));
+        files.push(new File([audio], rec.name + '.' + ext, { type: audio.type }));
+      } else files.push(new File([transcript(rec, '')], rec.name + '.txt', { type: 'text/plain' }));
+      bar(1); expFiles = files;
+      const size = files.reduce((n, f) => n + f.size, 0);
+      $('expState').textContent = 'Ready: ' + files.map(f => f.name).join(' and ') + ' (' + fmtMB(size) + ')' + (running ? '. Recording keeps going.' : '.');
+      if (navigator.canShare && navigator.canShare({ files })) $('shareBtn').hidden = false;
+      for (const f of files) {                                  // fallback: plain downloads
+        const u = URL.createObjectURL(f); expUrls.push(u);
+        const a = document.createElement('a'); a.href = u; a.download = f.name; a.textContent = 'Download ' + f.name.split('.').pop().toUpperCase();
+        a.style.color = 'var(--accent)'; $('dlLinks').appendChild(a);
+      }
+    } catch (err) { $('expState').textContent = 'Could not prepare the files: ' + (err.message || err); }
+  }
+  $('shareBtn').onclick = async () => {
+    if (!expFiles) return;
+    try { await navigator.share({ files: expFiles }); $('expState').textContent = 'Done. The files are where you saved them in Files.'; }
+    catch (err) { if (err.name !== 'AbortError') $('expState').textContent = 'Sharing failed (' + err.message + '). Use the download links instead.'; }
+  };
+
+  // =====================================================================
+  // Sheets: settings, lectures
+  // =====================================================================
+  function openSheet(id){ $(id).hidden = false; if (id === 'lecSheet') listLecs(); if (id === 'setSheet') storeInfo(); }
+  document.querySelectorAll('.sheet').forEach(s => {
+    s.addEventListener('click', ev => { if (ev.target === s || ev.target.hasAttribute('data-close')) s.hidden = true; });
+  });
+  $('setBtn').onclick = () => openSheet('setSheet');
+  $('lecBtn').onclick = () => openSheet('lecSheet');
+  async function storeInfo(){
+    try { const e = await navigator.storage.estimate(); $('storeInfo').textContent = 'Stored in this app: ' + fmtMB(e.usage || 0) + '. Delete lectures you have saved to Files under 📂.'; } catch {}
+  }
+  async function listLecs(){
+    const box = $('lecList'); box.textContent = 'Loading…';
+    const recs = await allLecs().catch(() => []);
+    box.innerHTML = '';
+    if (!recs.length) { box.innerHTML = '<div class="hint">No lectures yet.</div>'; return; }
+    for (const r of recs) {
+      const cur = L && L.id === r.id, bytes = cur ? L.bytes : r.bytes, lines = (cur ? L.entries : r.entries).filter(e => e.type !== 'mark').length;
+      const d = document.createElement('div'); d.className = 'lec';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = new Date(r.id).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      const s = document.createElement('div'); s.className = 's'; s.textContent = fmtDur(bytes / BPS * 1000) + ' of audio · ' + lines + ' lines' + (cur && running ? ' · recording now' : !r.ended ? ' · not ended' : '');
+      const row = document.createElement('div'); row.className = 'row';
+      const sv = document.createElement('button'); sv.textContent = 'Save to Files'; sv.onclick = async () => { $('lecSheet').hidden = true; if (cur && running) await flush(); exportLec(r.id); };
+      const op = document.createElement('button'); op.textContent = 'Show'; op.disabled = running;
+      op.onclick = () => { L = { id: r.id, name: r.name, entries: r.entries, bytes: r.bytes, n: r.n, ended: r.ended }; renderAll(); updateUI(); $('lecSheet').hidden = true; };
+      const del = document.createElement('button'); del.textContent = 'Delete'; del.disabled = cur && running;
+      del.onclick = async () => {
+        if (!confirm('Delete the lecture from ' + t.textContent + ' from this app? Its text and audio are removed and cannot be brought back. Copies you saved to Files stay.')) return;
+        await delLec(r.id).catch(() => {});
+        if (L && L.id === r.id) { L = null; renderAll(); updateUI(); }
+        listLecs();
+      };
+      row.append(sv, op, del); d.append(t, s, row); box.appendChild(d);
+    }
+  }
+  // settings fields
+  $('key').value = cfg.key; $('koOn').checked = cfg.ko; $('agcOn').checked = cfg.agc; $('gateOn').checked = cfg.gate; $('model').value = cfg.model || LIVE_MODEL;
+  $('key').oninput = () => { cfg.key = $('key').value.replace(/\s+/g, ''); saveCfg(); };
+  $('koOn').onchange = () => { cfg.ko = $('koOn').checked; saveCfg(); applyView(); };
+  $('agcOn').onchange = () => { cfg.agc = $('agcOn').checked; saveCfg(); agc = makeAgc(); };
+  $('gateOn').onchange = () => { cfg.gate = $('gateOn').checked; saveCfg(); };
+  $('model').oninput = () => { const v = $('model').value.trim(); cfg.model = v === LIVE_MODEL ? '' : v; saveCfg(); };
+  $('testKey').onclick = async () => {
+    if (!cfg.key) { $('testOut').textContent = 'Paste a key first.'; return; }
+    $('testOut').textContent = 'Connecting…'; const t0 = Date.now();
+    try { const s = await openLive(); s.onEnd = null; s.close(); $('testOut').textContent = 'Works (' + ((Date.now() - t0) / 1000).toFixed(1) + ' s).'; }
+    catch (err) { $('testOut').textContent = 'Failed: ' + err.message; }
+  };
+  function applyView(){ document.documentElement.style.setProperty('--cap', cfg.cap + 'px'); document.body.classList.toggle('noko', !cfg.ko); }
+  $('smaller').onclick = () => { cfg.cap = Math.max(12, cfg.cap - 2); saveCfg(); applyView(); };
+  $('bigger').onclick = () => { cfg.cap = Math.min(56, cfg.cap + 2); saveCfg(); applyView(); };
+
+  // =====================================================================
+  // Start-up: show the newest lecture, so earlier lines can be read again
+  // =====================================================================
+  applyView(); renderEmpty(); updateUI();
+  if (!cfg.key) setTimeout(() => openSheet('setSheet'), 400);
+  allLecs().then(recs => {
+    const r = recs[0];
+    if (r && !running) { L = { id: r.id, name: r.name, entries: r.entries || [], bytes: r.bytes || 0, n: r.n || 0, ended: r.ended }; renderAll(); updateUI();
+      if (!r.ended && (r.entries.length || r.bytes)) showMsg('The lecture from ' + fmtTime(r.id) + ' was not ended. Tap Continue to keep recording into it, or save it from 📂.', true, true); }
+  }).catch(() => showMsg('This browser blocks storage, so lectures cannot be kept. Add the app to the Home Screen and open it from there.', false, true));
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  window.__ic = { get L(){ return L; }, flush, exportLec, onPcm, get running(){ return running; } };   // used by automated tests
+})();
+</script>
+</body>
+</html>
