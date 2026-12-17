@@ -1,6 +1,6 @@
 // Keeps the app opening without internet. The page itself is fetched fresh when online (so updates arrive),
 // the MP3 encoder and icons come from the cache. Translation always needs internet; nothing here touches it.
-const CACHE = 'lecture-captions-v1';
+const CACHE = 'lecture-captions-v2';
 const LAME = 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 

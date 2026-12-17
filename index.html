@@ -307,6 +307,9 @@ html.dark-on,html.dark-on body{background:#000}
   let liveUrlIdx = 0, liveLayout = 0, liveKoHint = true, useResume = true, resumeHandle = null;
   let ws = null, liveReady = false, liveConnecting = false, liveFails = 0, liveQueue = [];
   let curEn = '', curKo = '', commitTimer = null, loopResets = 0;
+  // watchdog: ms of speech sent since Gemini last returned any text, and when the current connect began
+  let speechMsNoOut = 0, connectStartedAt = 0, lastKick = 0, wasGateOpen = true;
+  const STALL_SPEECH_MS = 20000, CONNECT_HANG_MS = 25000;
   function liveSetup(){
     const model = (cfg.model || LIVE_MODEL).replace(/^models\//, '');
     const gc = { responseModalities: ['AUDIO'], translationConfig: { targetLanguageCode: 'en', echoTargetLanguage: false } };
@@ -362,6 +365,7 @@ html.dark-on,html.dark-on body{background:#000}
     const ru = m.sessionResumptionUpdate;
     if (ru && ru.resumable && ru.newHandle) resumeHandle = ru.newHandle;
     const sc = m.serverContent; if (!sc) return;
+    if (sc.inputTranscription?.text || sc.outputTranscription?.text) speechMsNoOut = 0;
     if (sc.inputTranscription?.text) curKo += sc.inputTranscription.text;
     if (sc.outputTranscription?.text) curEn += sc.outputTranscription.text;
     if (looksLooped(curEn) || looksLooped(curKo)) {
@@ -376,24 +380,36 @@ html.dark-on,html.dark-on body{background:#000}
   }
   function resetLive(fresh){
     if (fresh) resumeHandle = null;
-    liveQueue = [];
-    if (ws) { const s = ws; ws = null; liveReady = false; s.onEnd = null; try { s.close(); } catch {} }
+    liveQueue = []; speechMsNoOut = 0; lastKick = Date.now();
+    // detach the old socket fully so its late messages can't refill the captions or re-trigger a reset
+    if (ws) { const s = ws; ws = null; liveReady = false; s.onEnd = null; s.onLive = null; try { s.close(); } catch {} }
+    else liveReady = false;
     if (running && !ending && !liveConnecting) connectLive();
   }
+  let connectGen = 0;
   async function connectLive(){
     if (!running || ending || liveConnecting || (ws && liveReady)) return;
-    liveConnecting = true;
+    liveConnecting = true; connectStartedAt = Date.now();
+    const gen = ++connectGen;
     try {
-      const sock = await openLive();
+      // never let a hung connect block reconnection forever (iOS can freeze sockets in the background)
+      const pending = openLive();
+      const sock = await Promise.race([pending, sleep(CONNECT_HANG_MS).then(() => {
+        connectGen++;                                          // a late socket from this attempt gets closed below
+        pending.then(s => { s.onEnd = null; s.onLive = null; try { s.close(); } catch {} }, () => {});
+        throw new Error('connect timed out');
+      })]);
+      if (gen !== connectGen) { sock.onEnd = null; sock.onLive = null; try { sock.close(); } catch {} return; }
       liveConnecting = false;
       if (!running || ending) { sock.onEnd = null; sock.close(); return; }
-      ws = sock; liveReady = true;
+      ws = sock; liveReady = true; speechMsNoOut = 0;
       if (liveFails >= 3) showMsg('Translation reconnected.', true);
       liveFails = 0;
       sock.onLive = onLiveMessage;
       sock.onEnd = () => { liveReady = false; ws = null; commitLive(); if (running && !ending) setTimeout(connectLive, 200); };
       const q = liveQueue; liveQueue = []; q.forEach(x => sock.send(x));
     } catch (err) {
+      if (gen !== connectGen && err.message !== 'connect timed out') return;
       liveConnecting = false; liveFails++;
       if (!running || ending) return;
       if (liveFails === 3) showMsg('Translation cannot connect (' + err.message + '). Audio is still recorded. Retrying…', false, true);
@@ -401,7 +417,15 @@ html.dark-on,html.dark-on body{background:#000}
     }
   }
   function sendAudio(pcm){
-    if (!running || ending || !gateOpen()) return;
+    if (!running || ending) return;
+    const open = gateOpen();
+    if (!open) {
+      // gate just closed: tell Gemini the audio paused so it finishes the sentence instead of waiting forever
+      if (wasGateOpen && liveReady && ws && ws.readyState === 1) { try { ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })); } catch {} }
+      wasGateOpen = false; return;
+    }
+    wasGateOpen = true;
+    if (liveReady && lvlDb > SPEECH_DB) speechMsNoOut += pcm.length * 1000 / RATE;
     const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength); let bin = '';
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     const msg = JSON.stringify({ realtimeInput: { audio: { data: btoa(bin), mimeType: 'audio/pcm;rate=16000' } } });
@@ -439,6 +463,16 @@ html.dark-on,html.dark-on body{background:#000}
     else if (!live) { setStatus('Microphone paused · tap to resume', 'warn'); bad = true; }
     else if (!liveReady) setStatus(liveFails >= 3 ? 'Translation offline · recording' : 'Connecting…', 'warn');
     else setStatus('Translating', 'rec');
+    // self-healing: keep translation alive after silence or a repeated-words reset
+    if (running && !ending && now - lastKick > 5000) {
+      if (liveReady && speechMsNoOut > STALL_SPEECH_MS) {
+        lastKick = now; commitLive(); resetLive(true);         // connected, hearing speech, but Gemini went quiet
+      } else if (!liveReady && !liveConnecting && !ws) {
+        lastKick = now; connectLive();                         // a reconnect got lost (e.g. timer dropped in background)
+      } else if (liveConnecting && now - connectStartedAt > CONNECT_HANG_MS + 5000) {
+        lastKick = now; connectGen++; liveConnecting = false; connectLive();
+      }
+    }
     if (live && now - loudAt > 60000 && now - warnedQuiet > 600000) { warnedQuiet = now; showMsg('Almost no sound for a minute. If someone is speaking, move the phone closer to them.', true); }
     if (bad && dark) { if (!badSince) badSince = now; else if (now - badSince > 4000) setDark(false); } else badSince = 0;
   }
@@ -456,6 +490,7 @@ html.dark-on,html.dark-on body{background:#000}
     }
     if (!continuing) { const id = Date.now(); L = { id, name: baseName(id), entries: [], bytes: 0, n: 0, ended: false }; renderAll(); }
     running = true; ending = false; liveFails = 0; liveQueue = []; curEn = curKo = ''; resumeHandle = null; loopResets = 0;
+    speechMsNoOut = 0; lastKick = Date.now(); wasGateOpen = true;
     lastPcmAt = 0; loudAt = gateLoudAt = Date.now(); warnedQuiet = 0;
     pushMark(continuing ? 'Lecture continued' : 'Lecture started');
     await putLec(L).catch(() => {});
