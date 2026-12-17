@@ -94,6 +94,7 @@ html.dark-on,html.dark-on body{background:#000}
     <div class="row" style="margin-top:6px"><button id="testKey">Test key</button><span class="hint" id="testOut"></span></div>
     <div class="hint">Stored only on this iPhone. Free key from aistudio.google.com/apikey.</div></div>
   <label class="ck"><input type="checkbox" id="koOn"> Show the Korean under each line</label>
+  <label class="ck"><input type="checkbox" id="cleanOn"> Clean up background noise (same as the PC app)</label>
   <label class="ck"><input type="checkbox" id="agcOn"> Automatic volume (for a far-away speaker)</label>
   <label class="ck"><input type="checkbox" id="gateOn"> Send nothing to Gemini while the room is silent</label>
   <details><summary class="hint">Advanced</summary>
@@ -127,7 +128,7 @@ html.dark-on,html.dark-on body{background:#000}
   const RATE = 16000, BPS = RATE * 2, LIVE_MODEL = 'gemini-3.5-live-translate-preview';
   const store = { get(k, d){ try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
                   set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
-  const cfg = Object.assign({ key: '', ko: true, cap: 22, agc: true, gate: true, model: '' }, store.get('ic_cfg', {}));
+  const cfg = Object.assign({ key: '', ko: true, cap: 22, agc: true, gate: true, clean: true, model: '' }, store.get('ic_cfg', {}));
   const saveCfg = () => store.set('ic_cfg', cfg);
   const p2 = n => String(n).padStart(2, '0');
   const fmtTime = ts => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -242,18 +243,28 @@ html.dark-on,html.dark-on body{background:#000}
     };
   }
   let ctx = null, stream = null, node = null, agc = null, carry = new Float32Array(0), rpos = 0;
+  // Proper 16 kHz conversion (like Chrome does on the PC): low-pass filter first, so high-pitched
+  // hiss is not folded down into the speech band, then pick samples at the exact fractional position.
+  const TAPS = 16;                                       // input samples on each side of the output point
   function resample(input, ratio){
     const buf = new Float32Array(carry.length + input.length);
     buf.set(carry); buf.set(input, carry.length);
-    const out = new Int16Array(Math.floor((buf.length - rpos) / ratio) + 1); let n = 0;
-    while (rpos + ratio <= buf.length) {
-      const a = Math.floor(rpos), b = Math.max(a + 1, Math.floor(rpos + ratio));
-      let s = 0; for (let i = a; i < b; i++) s += buf[i];
-      const v = Math.max(-1, Math.min(1, s / (b - a)));
+    const fc = 0.45 / ratio;                             // cut-off just under 8 kHz, as a fraction of the input rate
+    const out = new Int16Array(Math.ceil(buf.length / ratio) + 1); let n = 0;
+    // rpos counts from the start of buf; the first TAPS samples of buf are history from the last block
+    if (rpos < TAPS) rpos = TAPS;
+    while (rpos + TAPS < buf.length) {
+      const c = Math.floor(rpos); let s = 0, wsum = 0;
+      for (let i = c - TAPS + 1; i <= c + TAPS; i++) {
+        const d = rpos - i, x = 2 * fc * d;
+        const h = (x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x)) * (0.5 + 0.5 * Math.cos(Math.PI * d / (TAPS + 1)));
+        s += buf[i] * h; wsum += h;
+      }
+      const v = Math.max(-1, Math.min(1, s / wsum));
       out[n++] = v < 0 ? v * 32768 : v * 32767;
       rpos += ratio;
     }
-    const keep = Math.floor(rpos); carry = buf.slice(keep); rpos -= keep;
+    const keep = Math.floor(rpos) - TAPS; carry = buf.slice(keep); rpos -= keep;
     return out.subarray(0, n);
   }
   const SPEECH_DB = -45, GATE_DB = -55, GATE_HOLD = 4000;
@@ -276,7 +287,7 @@ html.dark-on,html.dark-on body{background:#000}
     if (pcm.length) onPcm(pcm);
   }
   async function openMic(){
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: cfg.clean, noiseSuppression: cfg.clean, autoGainControl: true } });   // same as the PC app
     if (!ctx || ctx.state === 'closed') ctx = new (window.AudioContext || window.webkitAudioContext)();
     await ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(stream);
@@ -630,14 +641,15 @@ html.dark-on,html.dark-on body{background:#000}
   }
   // settings fields
   // version badge: shows which update this phone is running
-  const APP_VER = 'v4', APP_DATE = '18 Dec 2026', APP_NOTE = 'No more 1–2 min stops (volume fix)';
+  const APP_VER = 'v5', APP_DATE = '18 Dec 2026', APP_NOTE = 'Clearer audio, live text forms like on the PC';
   $('ver').textContent = APP_VER;
   $('verInfo').textContent = 'Version ' + APP_VER.slice(1) + ' · ' + APP_DATE + ' · ' + APP_NOTE;
   if (store.get('ic_ver', null) !== APP_VER) { showMsg('Updated to ' + APP_VER + ' (' + APP_DATE + '): ' + APP_NOTE + '.', true); store.set('ic_ver', APP_VER); }
-  $('key').value = cfg.key; $('koOn').checked = cfg.ko; $('agcOn').checked = cfg.agc; $('gateOn').checked = cfg.gate; $('model').value = cfg.model || LIVE_MODEL;
+  $('key').value = cfg.key; $('koOn').checked = cfg.ko; $('agcOn').checked = cfg.agc; $('gateOn').checked = cfg.gate; $('cleanOn').checked = cfg.clean; $('model').value = cfg.model || LIVE_MODEL;
   $('key').oninput = () => { cfg.key = $('key').value.replace(/\s+/g, ''); saveCfg(); };
   $('koOn').onchange = () => { cfg.ko = $('koOn').checked; saveCfg(); applyView(); };
   $('agcOn').onchange = () => { cfg.agc = $('agcOn').checked; saveCfg(); agc = makeAgc(); };
+  $('cleanOn').onchange = () => { cfg.clean = $('cleanOn').checked; saveCfg(); if (running) showMsg('Noise cleanup changes from the next Start.', true); };
   $('gateOn').onchange = () => { cfg.gate = $('gateOn').checked; saveCfg(); };
   $('model').oninput = () => { const v = $('model').value.trim(); cfg.model = v === LIVE_MODEL ? '' : v; saveCfg(); };
   $('testKey').onclick = async () => {
