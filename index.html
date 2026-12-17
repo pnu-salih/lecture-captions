@@ -43,7 +43,8 @@ body.noko .ko{display:none}
 #live{background:var(--live);border-top:1px solid var(--line);padding:8px 14px;min-height:2.6em}
 #liveEn{font-size:var(--cap);font-style:italic;line-height:1.35}
 #liveKo{font-size:calc(var(--cap)*.62);color:var(--muted)}
-#live.on #liveEn:empty::before{content:'Listening…';color:var(--muted)}
+#liveEn .done{opacity:.5}
+#liveEn.wait::before{content:'Listening…';color:var(--muted)}
 footer{display:flex;gap:8px;padding:8px 10px;padding-bottom:max(8px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--panel)}
 footer button{flex:1;padding:13px 8px;font-size:16px}
 #jump{position:fixed;right:14px;bottom:calc(140px + env(safe-area-inset-bottom));border-radius:20px;background:var(--accent);color:#06222b;border:0;box-shadow:0 2px 8px rgba(0,0,0,.4);display:none}
@@ -88,7 +89,7 @@ html.dark-on,html.dark-on body{background:#000}
 
 <div class="sheet" id="setSheet" hidden><div class="card">
   <h2>Settings <button class="icon" data-close>✕</button></h2>
-  <div class="hint" id="verInfo"></div>
+  <div class="hint" id="verInfo"></div><div class="hint" id="liveStat"></div>
   <div><b>Gemini key</b>
     <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your key">
     <div class="row" style="margin-top:6px"><button id="testKey">Test key</button><span class="hint" id="testOut"></span></div>
@@ -360,12 +361,25 @@ html.dark-on,html.dark-on body{background:#000}
     });
   }
   const koOnly = t => { t = (t || '').trim(); return /[぀-ヿ]/.test(t) && !/[가-힣]/.test(t) ? '' : t; };
-  function paintLive(){ $('liveEn').textContent = curEn.trim(); $('liveKo').textContent = koOnly(curKo); }
+  // The panel always shows the latest words: the last finished sentence (dim) followed by the one forming now,
+  // so it never goes blank between Gemini's replies.
+  let tailEn = '', tailKo = '', stat = { msgs: 0, lines: 0, ends: 0 };
+  const LIVE_MAX = 170;
+  function clip(t, n){ t = t.trim(); if (t.length <= n) return t; t = t.slice(-n); const i = t.indexOf(' '); return '…' + (i > 0 && i < 20 ? t.slice(i + 1) : t); }
+  function paintLive(){
+    const cur = curEn.trim(), room = LIVE_MAX - cur.length, el = $('liveEn');
+    const done = room > 30 && tailEn ? clip(tailEn, room) : '';
+    el.textContent = '';
+    if (done) { const d = document.createElement('span'); d.className = 'done'; d.textContent = done + (cur ? ' ' : ''); el.appendChild(d); }
+    if (cur) el.appendChild(document.createTextNode(clip(cur, LIVE_MAX)));
+    el.classList.toggle('wait', running && !done && !cur);
+    $('liveKo').textContent = koOnly(curKo) || (cur ? '' : clip(tailKo, 90));
+  }
   function commitLive(){
     clearTimeout(commitTimer);
     const en = curEn.trim(), ko = koOnly(curKo);
     curEn = ''; curKo = ''; paintLive();
-    if (en || ko) addEntry({ ko, en: en || '…' });
+    if (en || ko) { addEntry({ ko, en: en || '…' }); stat.lines++; if (en) tailEn = en; tailKo = ko; paintLive(); }
   }
   const PHRASE_LOOP = /(\S.{0,24}?)(?:[\s,.!?…]+\1){4,}/i;
   function looksLooped(t){
@@ -378,6 +392,7 @@ html.dark-on,html.dark-on body{background:#000}
     const ru = m.sessionResumptionUpdate;
     if (ru && ru.resumable && ru.newHandle) resumeHandle = ru.newHandle;
     const sc = m.serverContent; if (!sc) return;
+    if (sc.outputTranscription?.text) stat.msgs++; if (sc.turnComplete) stat.ends++;
     if (sc.inputTranscription?.text || sc.outputTranscription?.text) speechMsNoOut = 0;
     if (sc.inputTranscription?.text) curKo += sc.inputTranscription.text;
     if (sc.outputTranscription?.text) curEn += sc.outputTranscription.text;
@@ -388,7 +403,9 @@ html.dark-on,html.dark-on body{background:#000}
     }
     paintLive();
     clearTimeout(commitTimer);
-    if (sc.turnComplete || curEn.length > 600 || (curEn.length > 200 && /[.?!]["']?\s*$/.test(curEn))) commitLive();
+    // a turn end only closes the line if it holds a real sentence; a 1-2 word fragment waits for the rest
+    const sentence = curEn.trim().length >= 40 || /[.?!]["']?\s*$/.test(curEn);
+    if ((sc.turnComplete && sentence) || curEn.length > 600 || (curEn.length > 200 && /[.?!]["']?\s*$/.test(curEn))) commitLive();
     else if (curEn || curKo) commitTimer = setTimeout(commitLive, 2500);
   }
   function resetLive(fresh){
@@ -452,7 +469,7 @@ html.dark-on,html.dark-on body{background:#000}
   $('darkBtn').onclick = () => setDark(true);
   $('dark').onclick = ev => { ev.stopPropagation(); setDark(false); reviveMic(); };
   function updateUI(){
-    $('live').classList.toggle('on', running);
+    $('live').classList.toggle('on', running); paintLive();
     $('startBtn').hidden = running; $('endBtn').hidden = !running; $('darkBtn').hidden = !running;
     $('saveBtn').hidden = !(running || (L && (L.entries.length || L.bytes)));
     $('startBtn').disabled = ending; $('endBtn').disabled = ending;
@@ -496,7 +513,7 @@ html.dark-on,html.dark-on body{background:#000}
       return;
     }
     if (!continuing) { const id = Date.now(); L = { id, name: baseName(id), entries: [], bytes: 0, n: 0, ended: false }; renderAll(); }
-    running = true; ending = false; liveFails = 0; liveQueue = []; curEn = curKo = ''; resumeHandle = null; loopResets = 0;
+    running = true; ending = false; liveFails = 0; liveQueue = []; curEn = curKo = ''; tailEn = tailKo = ''; stat = { msgs: 0, lines: 0, ends: 0 }; resumeHandle = null; loopResets = 0;
     speechMsNoOut = 0; lastKick = Date.now();
     lastPcmAt = 0; loudAt = gateLoudAt = Date.now(); warnedQuiet = 0;
     pushMark(continuing ? 'Lecture continued' : 'Lecture started');
@@ -641,8 +658,9 @@ html.dark-on,html.dark-on body{background:#000}
   }
   // settings fields
   // version badge: shows which update this phone is running
-  const APP_VER = 'v5', APP_DATE = '18 Dec 2026', APP_NOTE = 'Clearer audio, live text forms like on the PC';
+  const APP_VER = 'v6', APP_DATE = '18 Dec 2026', APP_NOTE = 'Live panel always shows the latest words';
   $('ver').textContent = APP_VER;
+  $('setBtn').addEventListener('click', () => { $('liveStat').textContent = stat.msgs ? 'This lecture: ' + stat.msgs + ' live text updates, ' + stat.ends + ' sentence ends, ' + stat.lines + ' lines' : ''; });
   $('verInfo').textContent = 'Version ' + APP_VER.slice(1) + ' · ' + APP_DATE + ' · ' + APP_NOTE;
   if (store.get('ic_ver', null) !== APP_VER) { showMsg('Updated to ' + APP_VER + ' (' + APP_DATE + '): ' + APP_NOTE + '.', true); store.set('ic_ver', APP_VER); }
   $('key').value = cfg.key; $('koOn').checked = cfg.ko; $('agcOn').checked = cfg.agc; $('gateOn').checked = cfg.gate; $('cleanOn').checked = cfg.clean; $('model').value = cfg.model || LIVE_MODEL;
