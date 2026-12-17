@@ -217,19 +217,18 @@ html.dark-on,html.dark-on body{background:#000}
   // =====================================================================
   // Microphone (with automatic volume) -> 16 kHz PCM
   // =====================================================================
+  // Volume boost for a far-away speaker. It only ever raises the level (never ducks speech),
+  // so long stretches of talking can't be mistaken for background noise and muted.
   function makeAgc(){
-    const TARGET = 0.08, MAX_GAIN = 10, REST = 0.12;
-    let floor = 0.002, speech = 0.02, gain = 1, open = REST, applied = REST;
+    const TARGET = 0.06, MAX_GAIN = 6, VOICE = 0.003;
+    let speech = 0.02, gain = 1, applied = 1;
     return function(f){
       let sum = 0; for (let i = 0; i < f.length; i++) sum += f[i] * f[i];
       const rms = Math.sqrt(sum / f.length) + 1e-7;
-      floor = rms < floor ? floor * 0.6 + rms * 0.4 : Math.min(floor * 1.004, 0.05);
-      const isSpeech = rms > floor * 3;
-      if (isSpeech) speech = speech * 0.85 + rms * 0.15;
+      if (rms > VOICE) speech = speech * 0.95 + rms * 0.05;   // follow the speaker's level, ignore silence
       const want = Math.min(MAX_GAIN, Math.max(1, TARGET / speech));
-      gain += (want - gain) * (want < gain ? 0.3 : 0.04);
-      open = isSpeech ? 1 : Math.max(REST, open * 0.9);
-      const target = gain * open, out = new Float32Array(f.length), step = (target - applied) / f.length;
+      gain += (want - gain) * (want < gain ? 0.2 : 0.02);
+      const target = gain, out = new Float32Array(f.length), step = (target - applied) / f.length;
       for (let i = 0; i < f.length; i++) {
         applied += step;
         let v = f[i] * applied; const a = Math.abs(v);
@@ -255,7 +254,7 @@ html.dark-on,html.dark-on body{background:#000}
     const keep = Math.floor(rpos); carry = buf.slice(keep); rpos -= keep;
     return out.subarray(0, n);
   }
-  const SPEECH_DB = -45, GATE_DB = -55, GATE_HOLD = 2500;
+  const SPEECH_DB = -45, GATE_DB = -55, GATE_HOLD = 4000;
   let lvlDb = -100, gateLoudAt = 0, loudAt = 0, lastPcmAt = 0, warnedQuiet = 0;
   const gateOpen = () => !cfg.gate || Date.now() - gateLoudAt < GATE_HOLD;
   function onPcm(pcm){
@@ -310,7 +309,7 @@ html.dark-on,html.dark-on body{background:#000}
   let curEn = '', curKo = '', commitTimer = null, loopResets = 0;
   // watchdog: ms of speech sent since Gemini last returned any text, and when the current connect began
   let speechMsNoOut = 0, connectStartedAt = 0, lastKick = 0;
-  const STALL_SPEECH_MS = 20000, CONNECT_HANG_MS = 25000;
+  const STALL_SPEECH_MS = 30000, CONNECT_HANG_MS = 25000;
   function liveSetup(){
     const model = (cfg.model || LIVE_MODEL).replace(/^models\//, '');
     const gc = { responseModalities: ['AUDIO'], translationConfig: { targetLanguageCode: 'en', echoTargetLanguage: false } };
