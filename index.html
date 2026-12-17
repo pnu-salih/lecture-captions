@@ -22,7 +22,7 @@
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);-webkit-text-size-adjust:100%}
-body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Apple SD Gothic Neo",system-ui,sans-serif;display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden;padding-left:var(--sal);padding-right:var(--sar)}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Apple SD Gothic Neo",system-ui,sans-serif;display:flex;flex-direction:column;position:fixed;inset:0;overflow:hidden;padding-left:var(--sal);padding-right:var(--sar)}
 button,select,input{font:inherit;color:var(--fg)}
 button{border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:10px 14px;font-size:16px;cursor:pointer;touch-action:manipulation}
 button:disabled{opacity:.45}
@@ -65,12 +65,13 @@ header button{padding:6px 11px;font-size:15px;border-radius:8px}
 
 #live{flex:none;background:var(--panel);border-top:1px solid var(--line);padding:8px 14px 10px}
 .label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
-#liveBox{max-height:34vh;overflow-y:auto}
-#liveEn{font-size:calc(var(--cap)*.9);line-height:1.32;min-height:1.32em;overflow-wrap:anywhere}
-#liveKo{font-size:max(12px,calc(var(--cap)*.48));color:var(--muted);overflow-wrap:anywhere}
+#liveEn{font-size:calc(var(--cap)*.9);line-height:1.32;min-height:1.32em;max-height:calc(1.32em * 3);overflow-y:auto;overflow-wrap:anywhere}
+#liveKo{font-size:max(12px,calc(var(--cap)*.48));line-height:1.4;max-height:calc(1.4em * 2);overflow-y:auto;color:var(--muted);overflow-wrap:anywhere}
+#live{max-height:40%}
 
 #controls{flex:none;display:flex;gap:8px;padding:8px 10px calc(var(--sab) + 8px);background:var(--panel);border-top:1px solid var(--line)}
 #controls button{flex:1;padding:13px 6px;font-size:17px;min-width:0}
+#autoBtn.off{color:var(--muted);text-decoration:line-through}
 #jump{position:fixed;right:16px;bottom:calc(var(--sab) + 160px);display:none;box-shadow:0 2px 12px rgba(0,0,0,.5);z-index:5}
 
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:flex;align-items:flex-end;justify-content:center}
@@ -106,6 +107,7 @@ details .field{margin-top:12px}
   <div class="row1">
     <span class="brand">Lecture Captions</span><span class="badge" id="badge"></span>
     <span class="spacer"></span>
+    <button id="autoBtn" aria-label="Auto-scroll">Auto ↓</button>
     <button id="smaller" aria-label="Smaller text">A−</button>
     <button id="bigger" aria-label="Bigger text">A+</button>
     <button id="settingsBtn" aria-label="Settings">⚙︎</button>
@@ -207,7 +209,7 @@ details .field{margin-top:12px}
   const LC = G.LC = {};
 
   // The one version constant (header badge, Settings line, update notice, service worker cache)
-  LC.APP = { version: 7, date: '18 Dec 2026', note: 'Rebuilt from the PC app' };
+  LC.APP = { version: 8, date: '18 Dec 2026', note: 'Full-screen layout, live box keeps newest words visible, Auto-scroll button' };
   LC.LIVE_MODEL = 'gemini-3.5-live-translate-preview';   // same default as the PC app
   LC.REC_RATE = 16000;
   LC.CHUNK = 1600;                                       // 100 ms of 16 kHz audio per message, like the PC
@@ -402,7 +404,7 @@ details .field{margin-top:12px}
     get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
   };
-  const cfg = Object.assign({ key: '', model: '', showKo: true, room: false, gate: true, gain: 1, cap: 26 }, store.get('lci_cfg', {}));
+  const cfg = Object.assign({ key: '', model: '', showKo: true, autoScroll: true, room: false, gate: true, gain: 1, cap: 26 }, store.get('lci_cfg', {}));
   const saveCfg = () => store.set('lci_cfg', cfg);
 
   // =====================================================================
@@ -442,9 +444,15 @@ details .field{margin-top:12px}
   const nearBottom = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140;
   let follow = true;
   function scrollDown(force) {
-    if (force || follow) { feed.scrollTop = feed.scrollHeight; $('jump').style.display = 'none'; }
-    else $('jump').style.display = 'block';
+    if (force || (follow && cfg.autoScroll)) { feed.scrollTop = feed.scrollHeight; $('jump').style.display = 'none'; }
+    else if (cfg.autoScroll) $('jump').style.display = 'block';
   }
+  function applyAuto() {
+    const b = $('autoBtn'); b.classList.toggle('off', !cfg.autoScroll);
+    b.setAttribute('aria-pressed', String(!!cfg.autoScroll));
+    if (cfg.autoScroll) { follow = true; scrollDown(true); } else $('jump').style.display = 'none';
+  }
+  $('autoBtn').onclick = () => { cfg.autoScroll = !cfg.autoScroll; saveCfg(); applyAuto(); };
   feed.addEventListener('scroll', () => { follow = nearBottom(); if (follow) $('jump').style.display = 'none'; }, { passive: true });
   $('jump').onclick = () => { follow = true; scrollDown(true); };
 
@@ -708,7 +716,7 @@ details .field{margin-top:12px}
   let liveQueue = [], preroll = [], lastServerAt = 0, sentSinceServer = 0, stuckResets = 0, loopResets = 0;
 
   const liveText = new LC.LiveText({
-    paint(en, ko) { $('liveEn').textContent = en; $('liveKo').textContent = ko; const b = $('liveBox'); b.scrollTop = b.scrollHeight; },
+    paint(en, ko) { const a = $('liveEn'), k = $('liveKo'); a.textContent = en; k.textContent = ko; a.scrollTop = a.scrollHeight; k.scrollTop = k.scrollHeight; },
     commit(e) { addEntry({ en: e.en, ko: e.ko }); }
   });
 
@@ -1169,7 +1177,7 @@ details .field{margin-top:12px}
   // =====================================================================
   $('badge').textContent = 'v' + V;
   $('versionLine').textContent = 'Version ' + V + ' · ' + LC.APP.date + ' · ' + LC.APP.note;
-  applyCap(); applyKo(); syncSettings(); renderEmpty(); updateUI();
+  applyCap(); applyKo(); applyAuto(); syncSettings(); renderEmpty(); updateUI();
   const lastV = store.get('lci_version', null);
   if (lastV !== null && lastV !== V) showMsg('Updated to version ' + V + ' (' + LC.APP.date + '): ' + LC.APP.note + '.', true, true);
   store.set('lci_version', V);
