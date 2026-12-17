@@ -30,6 +30,7 @@ header{display:flex;align-items:center;gap:6px;padding:8px 10px;padding-top:max(
 .meter{width:36px;height:6px;border-radius:3px;background:var(--bg);overflow:hidden;flex:none}
 .meter i{display:block;height:100%;width:0;background:var(--ok)}
 .meter.gated i{background:var(--muted)}
+.ver{flex:none;font-size:10px;font-weight:700;color:var(--accent);border:1px solid var(--accent);border-radius:6px;padding:1px 5px;line-height:1.3}
 main{flex:1;overflow-y:auto;padding:10px 14px;-webkit-overflow-scrolling:touch}
 .item{padding:8px 0;border-bottom:1px solid var(--line)}
 .time{font-size:11px;color:var(--muted)}
@@ -68,7 +69,7 @@ html.dark-on,html.dark-on body{background:#000}
 </head>
 <body>
 <header>
-  <div class="st"><i class="dot" id="dot"></i><span id="status">Ready</span><span id="recTime"></span><span class="meter" id="meter"><i id="lvl"></i></span></div>
+  <div class="st"><i class="dot" id="dot"></i><span id="status">Ready</span><span id="recTime"></span><span class="meter" id="meter"><i id="lvl"></i></span><span class="ver" id="ver"></span></div>
   <button class="icon" id="smaller" aria-label="Smaller text">A−</button>
   <button class="icon" id="bigger" aria-label="Bigger text">A+</button>
   <button class="icon" id="lecBtn" aria-label="Saved lectures">📂</button>
@@ -87,6 +88,7 @@ html.dark-on,html.dark-on body{background:#000}
 
 <div class="sheet" id="setSheet" hidden><div class="card">
   <h2>Settings <button class="icon" data-close>✕</button></h2>
+  <div class="hint" id="verInfo"></div>
   <div><b>Gemini key</b>
     <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your key">
     <div class="row" style="margin-top:6px"><button id="testKey">Test key</button><span class="hint" id="testOut"></span></div>
@@ -627,6 +629,11 @@ html.dark-on,html.dark-on body{background:#000}
     }
   }
   // settings fields
+  // version badge: shows which update this phone is running
+  const APP_VER = 'v4', APP_DATE = '18 Dec 2026', APP_NOTE = 'No more 1–2 min stops (volume fix)';
+  $('ver').textContent = APP_VER;
+  $('verInfo').textContent = 'Version ' + APP_VER.slice(1) + ' · ' + APP_DATE + ' · ' + APP_NOTE;
+  if (store.get('ic_ver', null) !== APP_VER) { showMsg('Updated to ' + APP_VER + ' (' + APP_DATE + '): ' + APP_NOTE + '.', true); store.set('ic_ver', APP_VER); }
   $('key').value = cfg.key; $('koOn').checked = cfg.ko; $('agcOn').checked = cfg.agc; $('gateOn').checked = cfg.gate; $('model').value = cfg.model || LIVE_MODEL;
   $('key').oninput = () => { cfg.key = $('key').value.replace(/\s+/g, ''); saveCfg(); };
   $('koOn').onchange = () => { cfg.ko = $('koOn').checked; saveCfg(); applyView(); };
