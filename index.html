@@ -42,6 +42,7 @@ body.noko .ko{display:none}
 #live{background:var(--live);border-top:1px solid var(--line);padding:8px 14px;min-height:2.6em}
 #liveEn{font-size:var(--cap);font-style:italic;line-height:1.35}
 #liveKo{font-size:calc(var(--cap)*.62);color:var(--muted)}
+#live.on #liveEn:empty::before{content:'Listening…';color:var(--muted)}
 footer{display:flex;gap:8px;padding:8px 10px;padding-bottom:max(8px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--panel)}
 footer button{flex:1;padding:13px 8px;font-size:16px}
 #jump{position:fixed;right:14px;bottom:calc(140px + env(safe-area-inset-bottom));border-radius:20px;background:var(--accent);color:#06222b;border:0;box-shadow:0 2px 8px rgba(0,0,0,.4);display:none}
@@ -308,7 +309,7 @@ html.dark-on,html.dark-on body{background:#000}
   let ws = null, liveReady = false, liveConnecting = false, liveFails = 0, liveQueue = [];
   let curEn = '', curKo = '', commitTimer = null, loopResets = 0;
   // watchdog: ms of speech sent since Gemini last returned any text, and when the current connect began
-  let speechMsNoOut = 0, connectStartedAt = 0, lastKick = 0, wasGateOpen = true;
+  let speechMsNoOut = 0, connectStartedAt = 0, lastKick = 0;
   const STALL_SPEECH_MS = 20000, CONNECT_HANG_MS = 25000;
   function liveSetup(){
     const model = (cfg.model || LIVE_MODEL).replace(/^models\//, '');
@@ -417,14 +418,7 @@ html.dark-on,html.dark-on body{background:#000}
     }
   }
   function sendAudio(pcm){
-    if (!running || ending) return;
-    const open = gateOpen();
-    if (!open) {
-      // gate just closed: tell Gemini the audio paused so it finishes the sentence instead of waiting forever
-      if (wasGateOpen && liveReady && ws && ws.readyState === 1) { try { ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })); } catch {} }
-      wasGateOpen = false; return;
-    }
-    wasGateOpen = true;
+    if (!running || ending || !gateOpen()) return;
     if (liveReady && lvlDb > SPEECH_DB) speechMsNoOut += pcm.length * 1000 / RATE;
     const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength); let bin = '';
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
@@ -446,6 +440,7 @@ html.dark-on,html.dark-on body{background:#000}
   $('darkBtn').onclick = () => setDark(true);
   $('dark').onclick = ev => { ev.stopPropagation(); setDark(false); reviveMic(); };
   function updateUI(){
+    $('live').classList.toggle('on', running);
     $('startBtn').hidden = running; $('endBtn').hidden = !running; $('darkBtn').hidden = !running;
     $('saveBtn').hidden = !(running || (L && (L.entries.length || L.bytes)));
     $('startBtn').disabled = ending; $('endBtn').disabled = ending;
@@ -490,7 +485,7 @@ html.dark-on,html.dark-on body{background:#000}
     }
     if (!continuing) { const id = Date.now(); L = { id, name: baseName(id), entries: [], bytes: 0, n: 0, ended: false }; renderAll(); }
     running = true; ending = false; liveFails = 0; liveQueue = []; curEn = curKo = ''; resumeHandle = null; loopResets = 0;
-    speechMsNoOut = 0; lastKick = Date.now(); wasGateOpen = true;
+    speechMsNoOut = 0; lastKick = Date.now();
     lastPcmAt = 0; loudAt = gateLoudAt = Date.now(); warnedQuiet = 0;
     pushMark(continuing ? 'Lecture continued' : 'Lecture started');
     await putLec(L).catch(() => {});
